@@ -1,0 +1,194 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="bento-grid">
+    <!-- Input Section -->
+    <div class="card input-card">
+        <h2>Describe your diagram</h2>
+        <div class="input-wrapper">
+            <div class="select-wrapper">
+                <select id="diagramType">
+                    <optgroup label="Basic">
+                        <option value="flowchart">Flowchart</option>
+                        <option value="mindmap">Mindmap</option>
+                    </optgroup>
+                    <optgroup label="Software / UML">
+                        <option value="sequence">Sequence Diagram</option>
+                        <option value="class">Class Diagram</option>
+                        <option value="state">State Diagram</option>
+                        <option value="er">Entity Relationship (ER)</option>
+                        <option value="user-journey">User Journey</option>
+                    </optgroup>
+                    <optgroup label="Business">
+                        <option value="bpmn">BPMN</option>
+                        <option value="requirement">Requirement Diagram</option>
+                    </optgroup>
+                    <optgroup label="Project Management">
+                        <option value="gantt">Gantt Chart</option>
+                        <option value="timeline">Timeline</option>
+                        <option value="gitGraph">Git Graph</option>
+                    </optgroup>
+                    <optgroup label="Architecture">
+                        <option value="c4">C4 Context Diagram</option>
+                        <option value="architecture">Architecture Diagram</option>
+                    </optgroup>
+                    <optgroup label="Other">
+                        <option value="pie">Pie Chart</option>
+                        <option value="quadrant">Quadrant Chart</option>
+                        <option value="sankey">Sankey Diagram</option>
+                    </optgroup>
+                </select>
+            </div>
+            <textarea id="promptInput"
+                placeholder="e.g. A flowchart showing the login process with error handling..."></textarea>
+            <button id="generateBtn" onclick="generateDiagram()">
+                <span class="btn-text">Generate</span>
+                <div class="loader hidden"></div>
+            </button>
+        </div>
+    </div>
+
+    <!-- Editor Section -->
+    <div class="card editor-card">
+        <div class="card-header">
+            <h2>Mermaid Code</h2>
+            <button class="icon-btn" onclick="copyCode()" title="Copy Code">📋</button>
+        </div>
+        <textarea id="mermaidEditor" oninput="renderDiagram()">graph TD
+    A[Start] --> B{Is it working?}
+    B -- Yes --> C[Great!]
+    B -- No --> D[Debug it]
+</textarea>
+    </div>
+
+    <!-- Preview Section -->
+    <div class="card preview-card">
+        <div class="card-header">
+            <h2>Preview</h2>
+            <div class="zoom-controls">
+                <button onclick="zoomOut()">-</button>
+                <button onclick="zoomIn()">+</button>
+            </div>
+        </div>
+        <div class="preview-container" id="diagramContainer">
+            <div class="mermaid" id="mermaidOutput">
+                graph TD
+                A[Start] --> B{Is it working?}
+                B -- Yes --> C[Great!]
+                B -- No --> D[Debug it]
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+<script>
+    const promptInput = document.getElementById('promptInput');
+    const generateBtn = document.getElementById('generateBtn');
+    const mermaidEditor = document.getElementById('mermaidEditor');
+    const mermaidOutput = document.getElementById('mermaidOutput');
+    const diagramContainer = document.getElementById('diagramContainer');
+    let panZoomInstance = null;
+
+    async function generateDiagram() {
+        const prompt = promptInput.value.trim();
+        const diagramType = document.getElementById('diagramType').value;
+        if (!prompt) return;
+
+        generateBtn.disabled = true;
+        generateBtn.querySelector('.btn-text').classList.add('hidden');
+        generateBtn.querySelector('.loader').classList.remove('hidden');
+
+        try {
+            const response = await fetch('/generate/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    prompt: prompt,
+                    diagram_type: diagramType
+                })
+            });
+
+            const data = await response.json();
+            if (data.mermaid_code) {
+                mermaidEditor.value = data.mermaid_code;
+                renderDiagram();
+            } else if (data.error) {
+                alert('Error: ' + data.error);
+            }
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Failed to generate diagram');
+        } finally {
+            generateBtn.disabled = false;
+            generateBtn.querySelector('.btn-text').classList.remove('hidden');
+            generateBtn.querySelector('.loader').classList.add('hidden');
+        }
+    }
+
+    async function renderDiagram() {
+        const code = mermaidEditor.value;
+        mermaidOutput.removeAttribute('data-processed');
+        mermaidOutput.innerHTML = code;
+
+        try {
+            await mermaid.run({
+                nodes: [mermaidOutput]
+            });
+
+            // Initialize Pan/Zoom
+            if (panZoomInstance) {
+                panZoomInstance.destroy();
+                panZoomInstance = null;
+            }
+
+            const svgElement = mermaidOutput.querySelector('svg');
+            if (svgElement) {
+                // Critical: Mermaid adds max-width which conflicts with svg-pan-zoom
+                svgElement.style.maxWidth = 'none';
+                svgElement.style.height = '100%';
+                svgElement.style.width = '100%';
+
+                panZoomInstance = svgPanZoom(svgElement, {
+                    zoomEnabled: true,
+                    controlIconsEnabled: false,
+                    fit: true,
+                    center: true,
+                    minZoom: 0.5,
+                    maxZoom: 20,
+                    viewportSelector: '.mermaid' // Ensure it uses the container
+                });
+
+                // Optional: If the diagram is very simple, 'fit' might make it huge.
+                // If it's very complex, 'fit' might make it tiny.
+                // Let's stick to fit: true for now as it ensures visibility.
+                panZoomInstance.resize();
+                panZoomInstance.fit();
+                panZoomInstance.center();
+            }
+
+        } catch (err) {
+            console.error('Mermaid rendering error:', err);
+            // Optional: Show error in UI
+        }
+    }
+
+    function zoomIn() {
+        if (panZoomInstance) panZoomInstance.zoomIn();
+    }
+
+    function zoomOut() {
+        if (panZoomInstance) panZoomInstance.zoomOut();
+    }
+
+    function copyCode() {
+        navigator.clipboard.writeText(mermaidEditor.value);
+        // Optional: Show toast
+    }
+
+    // Initial render
+    // renderDiagram(); // Mermaid auto-renders on load due to startOnLoad: true, but manual calls need run()
+</script>
+{% endblock %}
